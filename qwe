@@ -1,0 +1,213 @@
+local CollectionService = game:GetService("CollectionService")
+local RunService = game:GetService("RunService")
+local Players = game:GetService("Players")
+
+local LocalPlayer = Players.LocalPlayer
+
+-- Algemene Instellingen
+local ACTIVATION_DIST = 8
+local GLOBAL_RESET_SOUND = "rbxassetid://7001094152"
+local GLOBAL_RESET_VOLUME = 8.4
+local DEFAULT_STUDS = 0.1
+
+-- Reflectie Instellingen (Dichtbij)
+local CUSTOM_REFLECTANCE = 0.4
+local CUSTOM_MATERIAL = Enum.Material.Metal
+
+-- Configuraties per wapen
+local WEAPON_CONFIGS = {
+    {
+        Name = "Nuke Pistol",
+        Tag = "nukeWeapon",
+        Parts = {"Mount", "Base"},
+        Texture = "rbxassetid://80514557508137",
+        StudsPerTile = 0.4,
+        CustomSound = "rbxassetid://101385384263384",
+        CustomVolume = 1.85,
+        OriginalSound = "rbxassetid://6554844728",
+        OriginalVolume = 0.7
+    },
+
+    {
+        Name = "Nuke Pistol",
+        Tag = "nuke2Weapon",
+        Parts = {
+            "Bar",
+            "Bolt",
+            "FakeMag",
+            "SlideRelease",
+            "Trigger",
+            "FrontSight",
+            "Hammer",
+            "InternalPieces",
+            "RearSight"
+        },
+        Texture = "rbxassetid://123525835520883",
+        StudsPerTile = 0.3,
+        CustomSound = "rbxassetid://101385384263384",
+        CustomVolume = 1.85,
+        OriginalSound = "rbxassetid://6554844728",
+        OriginalVolume = 0.7
+    }
+}
+
+-- AUTO TAGGER
+local function tagWeapon(model)
+    if not model:IsA("Model") then
+        return
+    end
+
+    for _, config in ipairs(WEAPON_CONFIGS) do
+        if model.Name == config.Name then
+            if not CollectionService:HasTag(model, config.Tag) then
+                CollectionService:AddTag(model, config.Tag)
+            end
+        end
+    end
+end
+
+for _, obj in ipairs(workspace:GetDescendants()) do
+    tagWeapon(obj)
+end
+
+workspace.DescendantAdded:Connect(tagWeapon)
+
+-- EFFECTS
+local function applyEffects(part, textureId, studs)
+    if not part or not part:IsA("BasePart") then
+        return
+    end
+
+    -- Reflectie
+    part.Reflectance = CUSTOM_REFLECTANCE
+    part.Material = CUSTOM_MATERIAL
+
+    -- Geen dubbele textures
+    if part:FindFirstChildWhichIsA("Texture") then
+        return
+    end
+
+    for _, face in ipairs(Enum.NormalId:GetEnumItems()) do
+        local tex = Instance.new("Texture")
+        tex.Texture = textureId
+        tex.Face = face
+        tex.StudsPerTileU = studs or DEFAULT_STUDS
+        tex.StudsPerTileV = studs or DEFAULT_STUDS
+        tex.Transparency = 0.35
+        tex.Parent = part
+    end
+end
+
+local function resetEffects(part)
+    if not part or not part:IsA("BasePart") then
+        return
+    end
+
+    part.Reflectance = 0
+    part.Material = Enum.Material.Plastic
+
+    for _, child in ipairs(part:GetChildren()) do
+        if child:IsA("Texture") then
+            child:Destroy()
+        end
+    end
+end
+
+-- ARM FINDER (R6 + R15 + VR support)
+local function getLeftArm(character)
+    if not character then
+        return nil
+    end
+
+    return
+        character:FindFirstChild("LeftHand")
+        or character:FindFirstChild("LeftLowerArm")
+        or character:FindFirstChild("LeftUpperArm")
+        or character:FindFirstChild("Left Arm")
+end
+
+-- MAIN LOOP
+RunService.Heartbeat:Connect(function()
+
+    local char =
+        LocalPlayer.Character
+        or workspace:FindFirstChild(LocalPlayer.Name)
+
+    local leftArm = getLeftArm(char)
+
+    for _, config in ipairs(WEAPON_CONFIGS) do
+        for _, weapon in ipairs(CollectionService:GetTagged(config.Tag)) do
+
+            local partsFolder = weapon:FindFirstChild("Parts")
+
+            local barrel =
+                partsFolder
+                and partsFolder:FindFirstChild("Barrel")
+
+            local shootSound =
+                barrel
+                and barrel:FindFirstChild("Shoot")
+
+            -- Bolt als afstand check
+            local boltPart = weapon:FindFirstChild("Bolt", true)
+
+            if boltPart and boltPart:IsA("BasePart") then
+
+                local dist = 999
+
+                if leftArm then
+                    dist = (leftArm.Position - boltPart.Position).Magnitude
+                end
+
+                if dist <= ACTIVATION_DIST then
+
+                    -- DICHTBIJ EFFECTS
+                    for _, partName in ipairs(config.Parts) do
+                        local p =
+                            partsFolder
+                            and partsFolder:FindFirstChild(partName)
+
+                        if p then
+                            applyEffects(
+                                p,
+                                config.Texture,
+                                config.StudsPerTile
+                            )
+                        end
+                    end
+
+                    -- CUSTOM SOUND
+                    if shootSound and shootSound.SoundId ~= config.CustomSound then
+                        shootSound.SoundId = config.CustomSound
+                        shootSound.Volume = config.CustomVolume
+                    end
+
+                else
+
+                    -- RESET EFFECTS
+                    for _, partName in ipairs(config.Parts) do
+                        local p =
+                            partsFolder
+                            and partsFolder:FindFirstChild(partName)
+
+                        if p then
+                            resetEffects(p)
+                        end
+                    end
+
+                    -- RESET SOUND
+                    local targetSound =
+                        config.OriginalSound or GLOBAL_RESET_SOUND
+
+                    local targetVolume =
+                        config.OriginalVolume or GLOBAL_RESET_VOLUME
+
+                    if shootSound and shootSound.SoundId ~= targetSound then
+                        shootSound.SoundId = targetSound
+                        shootSound.Volume = targetVolume
+                    end
+                end
+            end
+        end
+    end
+end)
